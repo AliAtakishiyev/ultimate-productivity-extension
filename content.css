@@ -1,0 +1,86 @@
+/* Content script styles for Ultimate Productivity Extension */
+
+/* Focus mode overlay */
+.ultimate-productivity-focus-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(248, 249, 250, 0.95);
+    z-index: 9999;
+    pointer-events: none;
+}
+
+/* Focus mode content highlight */
+.ultimate-productivity-focus-content {
+    background: white !important;
+    box-shadow: 0 0 30px rgba(0, 0, 0, 0.15) !important;
+    border-radius: 12px !important;
+    padding: 30px !important;
+    margin: 20px auto !important;
+    max-width: 900px !important;
+    position: relative !important;
+    z-index: 10000 !important;
+}
+
+/* Distraction dimming */
+.ultimate-productivity-dimmed {
+    opacity: 0.2 !important;
+    filter: blur(3px) !important;
+    transition: all 0.3s ease !important;
+}
+
+/* Focus mode indicator */
+#ultimate-productivity-indicator {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    user-select: none;
+}
+
+#ultimate-productivity-indicator:hover {
+    transform: scale(1.05);
+    box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+}
+
+/* Notification styles */
+.ultimate-productivity-notification {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    text-align: center;
+    white-space: nowrap;
+}
+
+/* Keyboard shortcut hint */
+.ultimate-productivity-shortcut-hint {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    background: rgba(0, 0, 0, 0.8);
+    color: white;
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-family: monospace;
+    z-index: 10000;
+    opacity: 0.7;
+    transition: opacity 0.3s ease;
+}
+
+.ultimate-productivity-shortcut-hint:hover {
+    opacity: 1;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+    .ultimate-productivity-focus-content {
+        margin: 10px !important;
+        padding: 20px !important;
+        border-radius: 8px !important;
+    }
+    
+    #ultimate-productivity-indicator {
+        top: 10px;
+        right: 10px;
+        padding: 8px 12px;
+        font-size: 12px;
+    }
+}

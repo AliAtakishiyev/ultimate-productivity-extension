@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ultimate Productivity</title>
+    <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <h1>🎓 Student Focus</h1>
+            <p class="header-subtitle">Stay focused, achieve your goals</p>
+        </header>
+        
+        <main class="main-content">
+            <div class="feature-section">
+                <h3>Study Mode</h3>
+                <div class="study-mode-controls">
+                    <button id="study-mode-toggle" class="study-mode-btn">
+                        <span class="icon">📚</span>
+                        <span class="btn-text">Activate Study Mode</span>
+                    </button>
+                    <div class="study-mode-status" id="study-mode-status">
+                        <span class="status-indicator"></span>
+                        <span class="status-text">Study Mode: OFF</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="feature-section">
+                <h3>YouTube Study Tools</h3>
+                <div class="youtube-section">
+                    <div class="youtube-controls">
+                        <button id="youtube-focus" class="action-btn youtube-btn">
+                            <span class="icon">🎥</span>
+                            Focus Mode for YouTube
+                        </button>
+                        <button id="youtube-block-shorts" class="action-btn youtube-btn">
+                            <span class="icon">🚫</span>
+                            Block Shorts
+                        </button>
+                        <button id="youtube-study-playlist" class="action-btn youtube-btn">
+                            <span class="icon">📋</span>
+                            Study Playlist
+                        </button>
+                    </div>
+                    <div class="youtube-info">
+                        <p>YouTube can be a great study resource, but it's easy to get distracted. Use these tools to stay focused!</p>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="feature-section">
+                <h3>Blocked Sites Management</h3>
+                <div class="blocked-sites-section">
+                    <div class="add-site-controls">
+                        <input type="text" id="new-site-input" placeholder="Enter site to block (e.g., facebook.com)" autocomplete="off" spellcheck="false">
+                        <button id="add-site-btn" class="add-btn">Add</button>
+                    </div>
+                    <div id="blocked-sites-list" class="blocked-sites-list">
+                        <p class="empty-state">No sites blocked yet</p>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="feature-section">
+                <h3>Quick Actions</h3>
+                <div class="button-group">
+                    <button id="focus-mode" class="action-btn">
+                        <span class="icon">🎯</span>
+                        Focus Mode
+                    </button>
+                    <button id="save-tab" class="action-btn">
+                        <span class="icon">💾</span>
+                        Save Tab
+                    </button>
+                    <button id="quick-notes" class="action-btn">
+                        <span class="icon">📝</span>
+                        Quick Notes
+                    </button>
+                </div>
+            </div>
+            
+            <div class="feature-section">
+                <h3>Saved Items</h3>
+                <div id="saved-items" class="saved-items">
+                    <p class="empty-state">No saved items yet</p>
+                </div>
+            </div>
+            
+            <div class="feature-section">
+                <h3>Settings</h3>
+                <div class="settings-group">
+                    <label class="setting-item">
+                        <input type="checkbox" id="dark-mode">
+                        <span>Dark Mode</span>
+                    </label>
+                    <label class="setting-item">
+                        <input type="checkbox" id="notifications">
+                        <span>Notifications</span>
+                    </label>
+                </div>
+            </div>
+        </main>
+        
+        <footer class="footer">
+            <p>Version 1.0.0</p>
+        </footer>
+    </div>
+    
+    <script src="popup.js"></script>
+</body>
+</html>
