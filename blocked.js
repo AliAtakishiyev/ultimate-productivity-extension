@@ -232,6 +232,9 @@ document.addEventListener('DOMContentLoaded', function() {
     const goBackBtn = document.getElementById('go-back-btn');
     const unlock5MinBtn = document.getElementById('unlock-5min-btn');
     const disableStudyModeBtn = document.getElementById('disable-study-mode-btn');
+    const disableModal = document.getElementById('disable-modal');
+    const stayFocusedBtn = document.getElementById('stay-focused-btn');
+    const confirmDisableBtn = document.getElementById('confirm-disable-btn');
     
     // Go Back button - navigate to a safe page (new tab page)
     goBackBtn.addEventListener('click', function() {
@@ -325,14 +328,86 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     });
     
-    // Disable Study Mode button - disable and then go back (same as Go Back btn)
-    disableStudyModeBtn.addEventListener('click', function() {
-        chrome.runtime.sendMessage({ action: 'setStudyMode', enabled: false }, (response) => {
-            if (response && response.studyModeActive === false) {
-                window.history.back();
+    function openDisableModal() {
+        if (!disableModal) return;
+        disableModal.classList.add('is-visible');
+        disableModal.setAttribute('aria-hidden', 'false');
+        document.body.classList.add('modal-open');
+        if (confirmDisableBtn) {
+            confirmDisableBtn.disabled = false;
+            confirmDisableBtn.textContent = 'Disable Study Mode';
+            confirmDisableBtn.focus();
+        }
+    }
+
+    function closeDisableModal() {
+        if (!disableModal) return;
+        disableModal.classList.remove('is-visible');
+        disableModal.setAttribute('aria-hidden', 'true');
+        document.body.classList.remove('modal-open');
+    }
+
+    if (disableModal && stayFocusedBtn && confirmDisableBtn) {
+        // Disable Study Mode button opens the motivational modal
+        disableStudyModeBtn.addEventListener('click', function() {
+            openDisableModal();
+        });
+
+        // Keep studying button simply closes the modal
+        stayFocusedBtn.addEventListener('click', function() {
+            closeDisableModal();
+            disableStudyModeBtn.focus();
+        });
+
+        // Confirm disable button - performs the actual action
+        confirmDisableBtn.addEventListener('click', function() {
+            confirmDisableBtn.disabled = true;
+            confirmDisableBtn.textContent = 'Disabling...';
+
+            chrome.runtime.sendMessage({ action: 'setStudyMode', enabled: false }, (response) => {
+                if (chrome.runtime.lastError) {
+                    console.error('Error disabling study mode:', chrome.runtime.lastError.message);
+                    confirmDisableBtn.disabled = false;
+                    confirmDisableBtn.textContent = 'Disable Study Mode';
+                    return;
+                }
+
+                if (response && response.studyModeActive === false) {
+                    closeDisableModal();
+                    window.history.back();
+                } else {
+                    console.warn('Failed to disable study mode:', response);
+                    confirmDisableBtn.disabled = false;
+                    confirmDisableBtn.textContent = 'Disable Study Mode';
+                }
+            });
+        });
+
+        // Close modal when clicking outside the card
+        disableModal.addEventListener('click', function(event) {
+            if (event.target === disableModal) {
+                closeDisableModal();
+                disableStudyModeBtn.focus();
             }
         });
-    });
+
+        // Allow closing with Escape key
+        document.addEventListener('keydown', function(event) {
+            if (event.key === 'Escape' && disableModal.classList.contains('is-visible')) {
+                closeDisableModal();
+                disableStudyModeBtn.focus();
+            }
+        });
+    } else {
+        // Fallback in case modal is missing
+        disableStudyModeBtn.addEventListener('click', function() {
+            chrome.runtime.sendMessage({ action: 'setStudyMode', enabled: false }, (response) => {
+                if (response && response.studyModeActive === false) {
+                    window.history.back();
+                }
+            });
+        });
+    }
     
     // Add click animation to buttons
     const buttons = document.querySelectorAll('.btn');

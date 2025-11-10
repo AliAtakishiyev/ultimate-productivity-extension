@@ -243,6 +243,82 @@ h1 {
     font-size: 18px;
 }
 
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 30px;
+    background: rgba(10, 12, 30, 0.65);
+    backdrop-filter: blur(8px);
+    z-index: 10;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.25s ease, visibility 0.25s ease;
+}
+
+.modal-overlay.is-visible {
+    opacity: 1;
+    visibility: visible;
+}
+
+body.modal-open {
+    overflow: hidden;
+}
+
+.modal-card {
+    max-width: 440px;
+    width: 100%;
+    background: linear-gradient(160deg, rgba(24, 24, 40, 0.95), rgba(30, 28, 60, 0.92));
+    border-radius: 20px;
+    padding: 32px;
+    text-align: center;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    animation: modalPop 0.35s ease;
+}
+
+@keyframes modalPop {
+    0% {
+        opacity: 0;
+        transform: translateY(25px) scale(0.97);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+.modal-card h2 {
+    font-size: 1.8rem;
+    margin-bottom: 18px;
+    color: #ffffff;
+}
+
+.modal-message {
+    font-size: 1.05rem;
+    color: #d1d3d7;
+    margin-bottom: 12px;
+    line-height: 1.5;
+}
+
+.modal-subtext {
+    font-size: 0.95rem;
+    color: #7f7bff;
+    margin-bottom: 28px;
+}
+
+.modal-actions {
+    display: flex;
+    gap: 14px;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+
+.modal-actions .btn {
+    min-width: 160px;
+}
+
 @media (max-width: 600px) {
     .container {
         margin: 20px;
