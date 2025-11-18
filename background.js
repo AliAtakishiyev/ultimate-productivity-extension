@@ -6,6 +6,7 @@ let studyModeActive = false;
 let blockedSites = [];
 const BLOCK_RULE_ID_OFFSET = 1000; // To ensure unique IDs for dynamic rules
 let isUpdatingRules = false; // Lock to prevent concurrent updates
+let pendingRulesUpdate = false; // Flag to re-run if updates were requested mid-flight
 const tabIdToLastBlockedUrl = {}; // tabId -> last blocked original URL
 const temporarilyUnlockedDomains = {}; // domain -> expiration timestamp
 
@@ -78,8 +79,12 @@ function normalizeToBaseDomain(input) {
 // Simple blocking function - FIXED version
 // Simple blocking function - FIXED version
 async function updateDeclarativeNetRequestRules() {
-	if (isUpdatingRules) return;
+	if (isUpdatingRules) {
+		pendingRulesUpdate = true;
+		return;
+	}
 	isUpdatingRules = true;
+	pendingRulesUpdate = false;
 
 	try {
 		if (!chrome.declarativeNetRequest?.updateDynamicRules) {
@@ -228,6 +233,10 @@ async function updateDeclarativeNetRequestRules() {
 		console.error('❌ Error creating blocking rules:', error);
 	} finally {
 		isUpdatingRules = false;
+		if (pendingRulesUpdate) {
+			pendingRulesUpdate = false;
+			updateDeclarativeNetRequestRules();
+		}
 	}
 }
 
@@ -465,7 +474,8 @@ const recentlyUnlockedTabs = new Set(); // Track tabs that were just unlocked to
 
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 	// Act when URL changes (earliest) or when page starts loading/completes
-	if (!tab.url) return;
+	const hasUrlUpdate = changeInfo.url !== undefined || !!tab.url;
+	if (!hasUrlUpdate) return;
 	
 	// Only proceed if URL changed or navigation status indicates active navigation
 	const urlChanged = changeInfo.url !== undefined;
@@ -488,17 +498,22 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 	// Skip if no blocked sites
 	if (!blockedSites || blockedSites.length === 0) return;
 	
+	const blockedPageUrl = chrome.runtime.getURL('blocked.html');
+	const currentTabUrl = tab.url || '';
+	const urlToCheck = (changeInfo.url || currentTabUrl || '').toLowerCase();
+	const isBlockedPage = currentTabUrl.includes(blockedPageUrl) || (changeInfo.url && changeInfo.url.includes(blockedPageUrl));
+	
 	// If tab is showing blocked.html without URL parameter, check if we need to add it
-	if (tab.url && tab.url.includes(chrome.runtime.getURL('blocked.html'))) {
+	if (currentTabUrl && currentTabUrl.includes(blockedPageUrl)) {
 		// Check if URL parameter is missing
 		try {
-			const urlObj = new URL(tab.url);
+			const urlObj = new URL(currentTabUrl);
 			if (!urlObj.searchParams.get('url')) {
 				// Missing URL parameter - try to get it from storage
 				const storedUrl = tabIdToLastBlockedUrl[tabId];
 				if (storedUrl) {
-					const blockedPageUrl = chrome.runtime.getURL('blocked.html') + '?url=' + encodeURIComponent(storedUrl);
-					await chrome.tabs.update(tabId, { url: blockedPageUrl });
+					const blockedPageWithParam = blockedPageUrl + '?url=' + encodeURIComponent(storedUrl);
+					await chrome.tabs.update(tabId, { url: blockedPageWithParam });
 					console.log('Added missing URL parameter to blocked page');
 				}
 			}
@@ -510,7 +525,12 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 	
 	try {
 		// Check if this URL matches any blocked domain
-		const url = tab.url.toLowerCase();
+		if (isBlockedPage) {
+			// Already on blocked page; no need to evaluate domain matching
+			return;
+		}
+		
+		const url = urlToCheck;
 		const domains = Array.from(new Set((blockedSites || []).map(normalizeToBaseDomain))).filter(Boolean);
 		
 		// Find which domain matches (if any)
@@ -542,20 +562,21 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 		redirectingTabs.add(tabId);
 		
 		// Store URL in memory FIRST (before redirect)
-		tabIdToLastBlockedUrl[tabId] = tab.url;
-		console.log(`💾 Stored URL in memory for tab ${tabId}:`, tab.url);
+		const originalUrl = changeInfo.url || tab.url;
+		tabIdToLastBlockedUrl[tabId] = originalUrl;
+		console.log(`💾 Stored URL in memory for tab ${tabId}:`, originalUrl);
 		
 		// Store in persistent storage
 		try {
-			await chrome.storage.local.set({ [`blocked_tab_${tabId}`]: tab.url });
-			console.log(`✅ Stored URL for tab ${tabId} in persistent storage:`, tab.url);
+			await chrome.storage.local.set({ [`blocked_tab_${tabId}`]: originalUrl });
+			console.log(`✅ Stored URL for tab ${tabId} in persistent storage:`, originalUrl);
 		} catch (storageError) {
 			console.error('❌ Could not store URL in persistent storage:', storageError);
 		}
 		
 		// Redirect with URL parameter
-		const blockedPageUrl = chrome.runtime.getURL('blocked.html') + '?url=' + encodeURIComponent(tab.url);
-		await chrome.tabs.update(tabId, { url: blockedPageUrl });
+		const blockedPageWithParam = blockedPageUrl + '?url=' + encodeURIComponent(originalUrl);
+		await chrome.tabs.update(tabId, { url: blockedPageWithParam });
 		console.log(`🔄 Redirected tab ${tabId} to blocked page with URL parameter`);
 		
 		// Remove from redirecting set after a short delay
@@ -899,103 +920,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 			return true;
 			
 		case 'unlockDomainTemporarily':
-			// Unlock a domain for 5 minutes - SIMPLIFIED VERSION
-			(async () => {
-				try {
-					// Get the active tab (should be the blocked page)
-					const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-					if (!activeTab) {
-						sendResponse({ success: false, error: 'No active tab found' });
-						return;
-					}
-					
-					const tabId = activeTab.id;
-					let originalUrl = request.originalUrl || null;
-					
-					// If URL not provided, try to get it from the tab's URL parameter
-					if (!originalUrl && activeTab.url) {
-						try {
-							const urlObj = new URL(activeTab.url);
-							const urlParam = urlObj.searchParams.get('url');
-							if (urlParam) {
-								originalUrl = decodeURIComponent(urlParam);
-							}
-						} catch (e) {
-							// Parse failed
-						}
-					}
-					
-					// If still no URL, try storage (in-memory first, then persistent)
-					if (!originalUrl) {
-						originalUrl = tabIdToLastBlockedUrl[tabId];
-						if (originalUrl) {
-							console.log('Found URL from in-memory storage:', originalUrl);
-						}
-					}
-					
-					if (!originalUrl) {
-						try {
-							const result = await chrome.storage.local.get(`blocked_tab_${tabId}`);
-							if (result && result[`blocked_tab_${tabId}`]) {
-								originalUrl = result[`blocked_tab_${tabId}`];
-								console.log('Found URL from persistent storage:', originalUrl);
-							}
-						} catch (e) {
-							// Ignore
-						}
-					}
-					
-					// Last resort: search all storage keys for any blocked URL
-					if (!originalUrl) {
-						try {
-							const allStorage = await chrome.storage.local.get(null);
-							// Find the most recent blocked URL
-							for (const [key, value] of Object.entries(allStorage)) {
-								if (key.startsWith('blocked_tab_') && typeof value === 'string' && value.startsWith('http')) {
-									originalUrl = value;
-									console.log('Found URL from storage search:', originalUrl);
-									break;
-								}
-							}
-						} catch (e) {
-							// Ignore
-						}
-					}
-					
-					// Validate URL
-					if (!originalUrl || !originalUrl.startsWith('http')) {
-						console.error('Could not find valid original URL');
-						console.error('Tab ID:', tabId);
-						console.error('Tab URL:', activeTab.url);
-						console.error('Request URL:', request.originalUrl);
-						console.error('In-memory storage:', Object.keys(tabIdToLastBlockedUrl));
-						sendResponse({ success: false, error: 'Could not find original URL' });
-						return;
-					}
-					
-					// Extract domain
-					const domain = normalizeToBaseDomain(originalUrl);
-					if (!domain) {
-						sendResponse({ success: false, error: 'Invalid URL format' });
-						return;
-					}
-					
-					// Unlock the domain
-					unlockDomainTemporarily(domain);
-					
-					// Mark tab as recently unlocked to prevent immediate re-blocking
-					recentlyUnlockedTabs.add(tabId);
-					setTimeout(() => recentlyUnlockedTabs.delete(tabId), 3000);
-					
-					// Navigate to the original URL
-					await chrome.tabs.update(tabId, { url: originalUrl });
-					
-					sendResponse({ success: true, originalUrl, domain });
-				} catch (error) {
-					console.error('Error unlocking domain:', error);
-					sendResponse({ success: false, error: error.message });
-				}
-			})();
+			// Temporarily disabled: UI still shows button, but logic is handled elsewhere
+			sendResponse({ success: false, error: 'Unlock logic not implemented yet' });
 			return true;
 			
 		case 'addBlockedSite':
@@ -1055,7 +981,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 					return sendResponse({ success: true, blockedSites: updated });
 				}
 				console.warn('Failed to normalize domain from input:', inputSite);
-				sendResponse({ success: true, blockedSites: sitesList.map(normalizeToBaseDomain) });
+				sendResponse({ 
+					success: false, 
+					error: 'Please enter a full site like example.com or https://example.com' 
+				});
 			});
 			return true;
 			
@@ -1068,11 +997,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 				blockedSites = updatedSites; // Update global variable
 				await chrome.storage.local.set({ blockedSites: updatedSites });
 				await updateDeclarativeNetRequestRules(); // Update rules immediately
-				
-				// If study mode is active, reload tabs showing the blocked page (they should now be unblocked)
-				if (studyModeActive) {
-					await reloadBlockedPageTabs();
-				}
 				
 				sendResponse({ success: true, blockedSites: updatedSites });
 			});

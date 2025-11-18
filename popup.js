@@ -287,6 +287,9 @@ async function addBlockedSite() {
 			input.value = '';
 			updateBlockedSitesList(response.blockedSites);
 			showNotification(`Added ${site} to blocked sites`, 'success');
+		} else {
+			const errorMessage = response?.error || 'Please enter a valid domain like example.com';
+			showNotification(errorMessage, 'info');
 		}
 	} catch (error) {
 		console.error('Error adding blocked site:', error);
