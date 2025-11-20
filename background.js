@@ -20,6 +20,15 @@ const DEFAULT_BLOCKED_SITES = [
 	'youtube.com'
 ];
 
+// Kick off initial load when service worker spins up so rules exist immediately
+(async () => {
+	try {
+		await loadSettingsAndRules();
+	} catch (error) {
+		console.error('Error during initial background setup:', error);
+	}
+})();
+
 // Normalize input like "https://example.com/path" or "www.example.com/r/..." to base domain like "example.com"
 function normalizeToBaseDomain(input) {
 	if (!input || typeof input !== 'string') return '';
@@ -390,21 +399,56 @@ async function reloadBlockedPageTabs() {
 					const urlParam = urlObj.searchParams.get('url');
 					if (urlParam) {
 						originalUrl = decodeURIComponent(urlParam);
+						console.log(`✅ Found original URL from parameter for tab ${tab.id}:`, originalUrl);
 					}
 				} catch (e) {
 					// URL parse failed
+					console.warn(`⚠️ Could not parse URL for tab ${tab.id}:`, e);
 				}
 				
-				// Fallback to stored URL
+				// Fallback 1: In-memory storage
 				if (!originalUrl) {
 					originalUrl = tabIdToLastBlockedUrl[tab.id];
+					if (originalUrl) {
+						console.log(`✅ Found original URL from memory for tab ${tab.id}:`, originalUrl);
+					}
+				}
+				
+				// Fallback 2: Persistent storage
+				if (!originalUrl) {
+					try {
+						const storageKey = `blocked_tab_${tab.id}`;
+						const storageResult = await chrome.storage.local.get([storageKey]);
+						if (storageResult && storageResult[storageKey]) {
+							originalUrl = storageResult[storageKey];
+							console.log(`✅ Found original URL from persistent storage for tab ${tab.id}:`, originalUrl);
+						}
+					} catch (storageError) {
+						console.warn(`⚠️ Could not read persistent storage for tab ${tab.id}:`, storageError);
+					}
 				}
 				
 				if (originalUrl) {
-					await chrome.tabs.update(tab.id, { url: originalUrl });
-					delete tabIdToLastBlockedUrl[tab.id];
+					// Validate URL before navigating
+					try {
+						new URL(originalUrl);
+						await chrome.tabs.update(tab.id, { url: originalUrl });
+						console.log(`🔄 Navigated tab ${tab.id} back to original URL:`, originalUrl);
+						// Clean up storage
+						delete tabIdToLastBlockedUrl[tab.id];
+						try {
+							await chrome.storage.local.remove([`blocked_tab_${tab.id}`]);
+						} catch (cleanupError) {
+							// Ignore cleanup errors
+						}
+					} catch (urlError) {
+						console.error(`❌ Invalid URL for tab ${tab.id}:`, originalUrl, urlError);
+						// Invalid URL - navigate to new tab
+						await chrome.tabs.update(tab.id, { url: 'chrome://newtab/' });
+					}
 				} else {
 					// No URL found - navigate to new tab
+					console.warn(`⚠️ No original URL found for tab ${tab.id}, navigating to new tab`);
 					await chrome.tabs.update(tab.id, { url: 'chrome://newtab/' });
 				}
 			}
@@ -595,7 +639,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
 	
 	try {
 		// Get existing settings
-		const existing = await chrome.storage.local.get(['darkMode', 'notifications', 'savedTabs', 'quickNotes', 'focusModeActive', 'studyModeActive', 'blockedSites']);
+		const existing = await chrome.storage.local.get(['darkMode', 'notifications', 'savedTabs', 'focusModeActive', 'studyModeActive', 'blockedSites']);
 		
 		// Handle blocked sites: add defaults if list is empty, or merge missing defaults
 		let finalBlockedSites;
@@ -629,7 +673,6 @@ chrome.runtime.onInstalled.addListener(async (details) => {
 			darkMode: existing.darkMode !== undefined ? existing.darkMode : false,
 			notifications: existing.notifications !== undefined ? existing.notifications : true,
 			savedTabs: existing.savedTabs || [],
-			quickNotes: existing.quickNotes || [],
 			focusModeActive: existing.focusModeActive || false,
 			studyModeActive: existing.studyModeActive || false,
 			blockedSites: finalBlockedSites
@@ -696,52 +739,88 @@ chrome.storage.onChanged.addListener(async (changes, namespace) => {
 	}
 });
 
-// Context menu creation
-async function createContextMenuItems() {
-	try {
-		// Check if contextMenus API is available
-		if (!chrome.contextMenus) {
-			console.warn('Context menus API not available');
-			return;
-		}
-		
-		// Remove all existing context menu items first to avoid duplicates
+let contextMenusInitialized = false;
+let contextMenusCreating = null;
+
+function removeAllContextMenus() {
+	return new Promise((resolve) => {
 		try {
-			await chrome.contextMenus.removeAll();
-		} catch (removeError) {
-			// Ignore errors if there are no items to remove
-			console.log('No existing context menu items to remove');
+			if (!chrome.contextMenus?.removeAll) {
+				return resolve();
+			}
+			
+			chrome.contextMenus.removeAll(() => {
+				if (chrome.runtime.lastError) {
+					console.warn('contextMenus.removeAll warning:', chrome.runtime.lastError.message);
+				}
+				resolve();
+			});
+		} catch (error) {
+			console.warn('contextMenus.removeAll threw:', error);
+			resolve();
 		}
-		
-		// Create context menu items
-		chrome.contextMenus.create({
-			id: 'save-tab-context',
-			title: 'Save Tab to Ultimate Productivity',
-			contexts: ['page']
+	});
+}
+
+function createMenuItem(options) {
+	return new Promise((resolve) => {
+		chrome.contextMenus.create(options, () => {
+			if (chrome.runtime.lastError) {
+				console.warn(`contextMenus.create warning for ${options.id}:`, chrome.runtime.lastError.message);
+			}
+			resolve();
 		});
-		
-		chrome.contextMenus.create({
-			id: 'focus-mode-context',
-			title: 'Toggle Focus Mode',
-			contexts: ['page']
-		});
-		
-		chrome.contextMenus.create({
-			id: 'study-mode-context',
-			title: 'Toggle Study Mode',
-			contexts: ['page']
-		});
-		
-		chrome.contextMenus.create({
-			id: 'quick-notes-context',
-			title: 'Add Quick Note',
-			contexts: ['selection']
-		});
-		
-		console.log('Context menu items created successfully');
-	} catch (error) {
-		console.error('Error creating context menu items:', error);
+	});
+}
+
+// Context menu creation
+async function createContextMenuItems(force = false) {
+	if (!chrome.contextMenus) {
+		console.warn('Context menus API not available');
+		return;
 	}
+	
+	if (contextMenusCreating) {
+		await contextMenusCreating;
+		return;
+	}
+	
+	if (contextMenusInitialized && !force) {
+		return;
+	}
+	
+	contextMenusCreating = (async () => {
+		try {
+			await removeAllContextMenus();
+			
+			await createMenuItem({
+				id: 'save-tab-context',
+				title: 'Save Tab to Ultimate Productivity',
+				contexts: ['page']
+			});
+			
+			await createMenuItem({
+				id: 'focus-mode-context',
+				title: 'Toggle Focus Mode',
+				contexts: ['page']
+			});
+			
+			await createMenuItem({
+				id: 'study-mode-context',
+				title: 'Toggle Study Mode',
+				contexts: ['page']
+			});
+			
+			contextMenusInitialized = true;
+			console.log('Context menu items created successfully');
+		} catch (error) {
+			console.error('Error creating context menu items:', error);
+		} finally {
+			contextMenusCreating = null;
+		}
+	})();
+	
+	await contextMenusCreating;
 }
 
 // Context menu click handler - SET UP AT GLOBAL SCOPE
@@ -757,9 +836,6 @@ if (chrome.contextMenus) {
 					break;
 				case 'study-mode-context':
 					await toggleStudyModeFromContext();
-					break;
-				case 'quick-notes-context':
-					await addQuickNoteFromContext(info.selectionText, tab);
 					break;
 			}
 		} catch (error) {
@@ -813,29 +889,6 @@ async function toggleStudyModeFromContext() {
 	}
 }
 
-// Add quick note from context menu
-async function addQuickNoteFromContext(selectedText, tab) {
-	try {
-		const note = {
-			id: Date.now(),
-			content: selectedText,
-			url: tab.url,
-			title: tab.title,
-			timestamp: new Date().toISOString()
-		};
-		
-		const result = await chrome.storage.local.get(['quickNotes']);
-		const quickNotes = (result || {}).quickNotes || [];
-		quickNotes.push(note);
-		
-		await chrome.storage.local.set({ quickNotes: quickNotes });
-		showNotification('Quick note added!');
-		
-	} catch (error) {
-		console.error('Error adding quick note from context:', error);
-	}
-}
-
 // Message handler from popup and content scripts
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 	switch (request.action) {
@@ -844,12 +897,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 				sendResponse({ savedTabs: (result || {}).savedTabs || [] });
 			});
 			return true; // Keep message channel open for async response
-			
-		case 'getQuickNotes':
-			chrome.storage.local.get(['quickNotes'], (result) => {
-				sendResponse({ quickNotes: (result || {}).quickNotes || [] });
-			});
-			return true;
 			
 		case 'saveTab':
 			saveTabFromContext(sender.tab).then(() => {
@@ -920,8 +967,100 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 			return true;
 			
 		case 'unlockDomainTemporarily':
-			// Temporarily disabled: UI still shows button, but logic is handled elsewhere
-			sendResponse({ success: false, error: 'Unlock logic not implemented yet' });
+			// Unlock domain temporarily for 5 minutes and navigate to original URL
+			(async () => {
+				try {
+					const originalUrl = request.originalUrl;
+					
+					if (!originalUrl) {
+						// Try to get URL from current tab
+						const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+						if (activeTab && activeTab.url) {
+							// Check if it's the blocked page
+							if (activeTab.url.includes(chrome.runtime.getURL('blocked.html'))) {
+								// Extract URL from parameter
+								try {
+									const urlObj = new URL(activeTab.url);
+									const urlParam = urlObj.searchParams.get('url');
+									if (urlParam) {
+										const decodedUrl = decodeURIComponent(urlParam);
+										// Extract domain and unlock
+										const domain = normalizeToBaseDomain(decodedUrl);
+										if (domain) {
+											unlockDomainTemporarily(domain);
+											// Mark tab as recently unlocked
+											recentlyUnlockedTabs.add(activeTab.id);
+											setTimeout(() => {
+												recentlyUnlockedTabs.delete(activeTab.id);
+											}, 3000);
+											// Navigate to the original URL
+											await chrome.tabs.update(activeTab.id, { url: decodedUrl });
+											sendResponse({ success: true, domain: domain });
+											return;
+										}
+									}
+								} catch (e) {
+									console.error('Error parsing blocked page URL:', e);
+								}
+								
+								// Fallback: check stored URL
+								const storedUrl = tabIdToLastBlockedUrl[activeTab.id];
+								if (storedUrl) {
+									const domain = normalizeToBaseDomain(storedUrl);
+									if (domain) {
+										unlockDomainTemporarily(domain);
+										// Mark tab as recently unlocked
+										recentlyUnlockedTabs.add(activeTab.id);
+										setTimeout(() => {
+											recentlyUnlockedTabs.delete(activeTab.id);
+										}, 3000);
+										await chrome.tabs.update(activeTab.id, { url: storedUrl });
+										sendResponse({ success: true, domain: domain });
+										return;
+									}
+								}
+							}
+						}
+						sendResponse({ success: false, error: 'Could not find original URL' });
+						return;
+					}
+					
+					// Validate and extract domain from originalUrl
+					try {
+						const urlObj = new URL(originalUrl);
+						const domain = normalizeToBaseDomain(originalUrl);
+						
+						if (!domain) {
+							sendResponse({ success: false, error: 'Could not extract domain from URL' });
+							return;
+						}
+						
+						// Unlock the domain
+						unlockDomainTemporarily(domain);
+						
+						// Get the active tab and navigate to the original URL
+						const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+						if (activeTab) {
+							// Mark tab as recently unlocked to prevent immediate re-blocking
+							recentlyUnlockedTabs.add(activeTab.id);
+							setTimeout(() => {
+								recentlyUnlockedTabs.delete(activeTab.id);
+							}, 3000); // Remove after 3 seconds
+							
+							await chrome.tabs.update(activeTab.id, { url: originalUrl });
+							sendResponse({ success: true, domain: domain });
+						} else {
+							sendResponse({ success: false, error: 'No active tab found' });
+						}
+					} catch (urlError) {
+						console.error('Error processing unlock request:', urlError);
+						sendResponse({ success: false, error: 'Invalid URL format' });
+					}
+				} catch (error) {
+					console.error('Error in unlockDomainTemporarily handler:', error);
+					sendResponse({ success: false, error: error.message });
+				}
+			})();
 			return true;
 			
 		case 'addBlockedSite':
@@ -1172,8 +1311,16 @@ if (chrome.alarms) {
 	});
 }
 
-// Set up productivity reminders on startup
-chrome.runtime.onStartup.addListener(() => {
+// Set up productivity reminders and reload rules on startup
+chrome.runtime.onStartup.addListener(async () => {
+	// Ensure blocked sites/study mode state are synced after browser restart
+	try {
+		await loadSettingsAndRules();
+		await createContextMenuItems();
+	} catch (error) {
+		console.error('Error refreshing settings on startup:', error);
+	}
+
 	// Create a recurring alarm for productivity reminders (every 25 minutes - Pomodoro technique)
 	if (chrome.alarms && chrome.alarms.create) {
 		chrome.alarms.create('productivity-reminder', {

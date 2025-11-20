@@ -16,12 +16,6 @@ A powerful Chrome extension designed to boost your productivity by helping you s
 - **One-click access**: Open saved tabs with a single click
 - **Context menu integration**: Right-click to save tabs directly from any page
 
-### 📝 Quick Notes
-- **Instant note-taking**: Capture thoughts and ideas while browsing
-- **Context-aware**: Notes are linked to the current page
-- **Persistent storage**: Notes are saved locally and persist across sessions
-- **Easy access**: View and manage notes from the extension popup
-
 ### ⚙️ Customizable Settings
 - **Dark mode**: Toggle between light and dark themes
 - **Notification preferences**: Control when and how you receive notifications
@@ -79,11 +73,6 @@ A powerful Chrome extension designed to boost your productivity by helping you s
 - **From popup**: Click "Save Tab" while on any webpage
 - **From context menu**: Right-click on any page and select "Save Tab to Ultimate Productivity"
 - **Manage saved tabs**: View all saved tabs in the popup's "Saved Items" section
-
-### Quick Notes
-- **Create notes**: Click "Quick Notes" in the popup or right-click and select "Add Quick Note"
-- **Context-aware**: Notes are automatically linked to the current page
-- **Access notes**: View all notes in the popup interface
 
 ### Settings
 - **Dark mode**: Toggle the dark mode switch in the popup
@@ -193,7 +182,7 @@ Found a bug or have a feature request? Please:
 - **Pomodoro timer**: Built-in timer for work sessions
 
 ### Version History
-- **v1.0.0**: Initial release with focus mode, tab saving, and quick notes
+- **v1.0.0**: Initial release with focus mode and tab saving
 
 ## 🙏 Acknowledgments
 

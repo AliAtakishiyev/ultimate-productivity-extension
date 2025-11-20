@@ -55,11 +55,6 @@ function setupEventListeners() {
 		saveCurrentTab();
 	});
 	
-	// Quick Notes button
-	document.getElementById('quick-notes').addEventListener('click', function() {
-		openQuickNotes();
-	});
-	
 	// Dark Mode toggle
 	document.getElementById('dark-mode').addEventListener('change', function() {
 		toggleDarkMode(this.checked);
@@ -123,45 +118,6 @@ async function saveCurrentTab() {
 	} catch (error) {
 		console.error('Error saving tab:', error);
 		showNotification('Error saving tab', 'error');
-	}
-}
-
-function openQuickNotes() {
-	// Create a simple notes interface
-	const notesHtml = `
-        <div style="padding: 20px;">
-            <h3>Quick Notes</h3>
-            <textarea id="quick-notes-text" placeholder="Write your notes here..." 
-                style="width: 100%; height: 200px; margin: 10px 0; padding: 10px; border: 1px solid #ddd; border-radius: 4px;"></textarea>
-            <div style="display: flex; gap: 10px;">
-                <button id="save-notes" style="padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">Save</button>
-                <button id="close-notes" style="padding: 8px 16px; background: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer;">Close</button>
-            </div>
-        </div>
-    `;
-	
-	// For now, just show an alert with notes functionality
-	const notes = prompt('Quick Notes:\n\nEnter your notes here:');
-	if (notes) {
-		saveNotes(notes);
-	}
-}
-
-async function saveNotes(notes) {
-	try {
-		const result = await chrome.storage.local.get(['quickNotes']);
-		const savedNotes = result.quickNotes || [];
-		savedNotes.push({
-			id: Date.now(),
-			content: notes,
-			timestamp: new Date().toISOString()
-		});
-		
-		await chrome.storage.local.set({ quickNotes: savedNotes });
-		showNotification('Notes saved successfully!', 'success');
-	} catch (error) {
-		console.error('Error saving notes:', error);
-		showNotification('Error saving notes', 'error');
 	}
 }
 
@@ -345,7 +301,7 @@ async function loadSavedData() {
 	try {
 		// Load saved tabs and settings
 		const result = await chrome.storage.local.get([
-			'savedTabs', 'darkMode', 'notifications', 'quickNotes', 
+			'savedTabs', 'darkMode', 'notifications', 
 			'studyModeActive', 'blockedSites'
 		]);
 		
